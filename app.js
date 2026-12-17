@@ -3,6 +3,9 @@ const PLAN_KEY = "david_workout_plan_v1";
 const STATE_KEY = "david_workout_state_v2";
 const HISTORY_KEY = "david_workout_history_v1";
 const STREAK_KEY = "david_workout_streak_best";
+const LAST_BACKUP_KEY = "david_workout_last_backup";
+const BACKUP_FORMAT = "david-workout-backup";
+const BACKUP_STALE_DAYS = 14;
 
 const dayOrder = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
@@ -309,6 +312,124 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // ---- גיבוי ושחזור מלאים ----
+
+  function buildBackup() {
+    return {
+      format: BACKUP_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        [PLAN_KEY]: localStorage.getItem(PLAN_KEY),
+        [STATE_KEY]: localStorage.getItem(STATE_KEY),
+        [HISTORY_KEY]: localStorage.getItem(HISTORY_KEY),
+        [STREAK_KEY]: localStorage.getItem(STREAK_KEY)
+      }
+    };
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // iOS Safari needs the URL alive a moment longer than the click
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  function exportBackup() {
+    try {
+      const payload = buildBackup();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json;charset=utf-8;"
+      });
+      downloadBlob(blob, `workout-backup-${stamp}.json`);
+      try {
+        localStorage.setItem(LAST_BACKUP_KEY, new Date().toISOString());
+      } catch {}
+      renderBackupStatus();
+    } catch (err) {
+      alert("הגיבוי נכשל. נסה שוב.");
+    }
+  }
+
+  function applyBackup(payload) {
+    if (!payload || payload.format !== BACKUP_FORMAT || !payload.data) {
+      throw new Error("bad format");
+    }
+    const d = payload.data;
+    // כל ערך חייב להיות JSON תקין לפני שנוגעים באחסון
+    [PLAN_KEY, STATE_KEY, HISTORY_KEY].forEach(k => {
+      if (d[k] != null) JSON.parse(d[k]);
+    });
+    [PLAN_KEY, STATE_KEY, HISTORY_KEY, STREAK_KEY].forEach(k => {
+      if (d[k] == null) localStorage.removeItem(k);
+      else localStorage.setItem(k, d[k]);
+    });
+  }
+
+  function importBackup(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      let payload;
+      try {
+        payload = JSON.parse(reader.result);
+      } catch {
+        alert("הקובץ אינו קובץ גיבוי תקין.");
+        return;
+      }
+      // לפסול קובץ שאינו גיבוי לפני שמבקשים אישור
+      if (!payload || payload.format !== BACKUP_FORMAT || !payload.data) {
+        alert("הקובץ אינו קובץ גיבוי של האפליקציה.");
+        return;
+      }
+
+      const when = payload.exportedAt
+        ? new Date(payload.exportedAt).toLocaleDateString("he-IL")
+        : "לא ידוע";
+      if (!confirm(
+        `לשחזר מגיבוי מתאריך ${when}?\n\n` +
+        "כל הנתונים הנוכחיים באפליקציה יוחלפו."
+      )) return;
+
+      try {
+        applyBackup(payload);
+      } catch {
+        alert("קובץ הגיבוי פגום. לא שונה דבר.");
+        return;
+      }
+      alert("השחזור הושלם. האפליקציה תיטען מחדש.");
+      location.reload();
+    };
+    reader.onerror = () => alert("לא ניתן לקרוא את הקובץ.");
+    reader.readAsText(file);
+  }
+
+  function renderBackupStatus() {
+    const el = document.getElementById("backupStatus");
+    if (!el) return;
+    const raw = localStorage.getItem(LAST_BACKUP_KEY);
+    if (!raw) {
+      el.className = "backup-status warn";
+      el.textContent = "עדיין לא נוצר גיבוי.";
+      return;
+    }
+    const then = new Date(raw);
+    const days = Math.floor((Date.now() - then.getTime()) / 86400000);
+    const label = then.toLocaleDateString("he-IL");
+    if (days >= BACKUP_STALE_DAYS) {
+      el.className = "backup-status warn";
+      el.textContent = `הגיבוי האחרון: ${label} (לפני ${days} ימים).`;
+    } else {
+      el.className = "backup-status ok";
+      el.textContent = `הגיבוי האחרון: ${label}.`;
+    }
+  }
+
   function exportCsv() {
     const hist = loadHistory();
     if (!hist.length) {
@@ -453,6 +574,21 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   exportCsvBtn.addEventListener("click", exportCsv);
+
+  const backupBtn = document.getElementById("backupBtn");
+  const restoreBtn = document.getElementById("restoreBtn");
+  const restoreInput = document.getElementById("restoreInput");
+
+  if (backupBtn) backupBtn.addEventListener("click", exportBackup);
+  if (restoreBtn && restoreInput) {
+    restoreBtn.addEventListener("click", () => restoreInput.click());
+    restoreInput.addEventListener("change", () => {
+      const file = restoreInput.files && restoreInput.files[0];
+      restoreInput.value = "";
+      if (file) importBackup(file);
+    });
+  }
+  renderBackupStatus();
 
   tabTrack.addEventListener("click", () => {
     tabTrack.classList.add("active");

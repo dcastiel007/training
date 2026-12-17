@@ -198,3 +198,34 @@ button {
     background: #81c784;
   }
 }
+/* סטטוס גיבוי */
+.backup-status {
+  font-size: 0.85rem;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  border: 1px solid transparent;
+}
+.backup-status.ok {
+  background: #e8f5e9;
+  border-color: #c8e6c9;
+  color: #2e7d32;
+}
+.backup-status.warn {
+  background: #fff4e5;
+  border-color: #ffd9a8;
+  color: #9a5b00;
+}
+
+@media (prefers-color-scheme: dark) {
+  .backup-status.ok {
+    background: #1b3b22;
+    border-color: #2e5c38;
+    color: #a5d6a7;
+  }
+  .backup-status.warn {
+    background: #3d2f14;
+    border-color: #5f4a1f;
+    color: #ffcc80;
+  }
+}
